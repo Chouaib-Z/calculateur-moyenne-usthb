@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d4ed8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mes notes">
+<title>Calculateur de notes</title>
+
+<!-- ===================== 1. STYLES ===================== -->
+<style>
+  :root {
+    --bg: #f3f4f6;
+    --card: #ffffff;
+    --text: #111827;
+    --muted: #5b6472;
+    --border: #d9dde3;
+    --primary: #1d4ed8;
+    --ok: #15803d;
+    --bad: #b91c1c;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: light; -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 16px 16px calc(32px + env(safe-area-inset-bottom));
+  }
+  header h1 { margin: 0; font-size: 1.35rem; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: .92rem; }
+
+  .summary {
+    position: sticky;
+    top: env(safe-area-inset-top);
+    z-index: 2;
+    margin: 14px 0;
+    padding: 14px 16px;
+    background: var(--primary);
+    color: #fff;
+    border-radius: var(--radius);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  .summary-text { flex: 1; min-width: 0; }
+  .summary-label { font-weight: 600; }
+  .summary-value.stale { opacity: .5; }
+  .summary button { border: 0; color: var(--primary); padding: 0 14px; }
+  .summary-detail { font-size: .82rem; opacity: .9; }
+  .summary-value { font-size: 2rem; font-weight: 700; white-space: nowrap; }
+
+  .grid { display: grid; gap: 12px; }
+  @media (min-width: 680px) { .grid { grid-template-columns: 1fr 1fr; } }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+  }
+  .card-head { display: flex; justify-content: space-between; gap: 10px; }
+  .card h2 { margin: 0; font-size: 1.02rem; overflow-wrap: anywhere; }
+  .coef { color: var(--muted); font-size: .85rem; }
+  .avg { font-size: 1.45rem; font-weight: 700; white-space: nowrap; }
+  .avg.ok { color: var(--ok); }
+  .avg.bad { color: var(--bad); }
+
+  .toggles { display: flex; gap: 8px; margin: 10px 0; }
+  .toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .toggle input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
+
+  .fields { display: flex; gap: 8px; }
+  .field { flex: 1; min-width: 0; font-size: .85rem; color: var(--muted); }
+  .field input {
+    display: block;
+    width: 100%;
+    min-height: 46px;
+    padding: 8px;
+    font-size: 1.1rem;
+    text-align: center;
+    color: var(--text);
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .field input[aria-invalid="true"] { border: 2px solid var(--bad); background: #fef2f2; }
+  .field input[aria-invalid="true"]::placeholder { color: var(--bad); }
+  .field input:disabled {
+    background: #e5e7eb;
+    color: #8b93a1;
+    -webkit-text-fill-color: #8b93a1;
+    opacity: 1;
+    cursor: not-allowed;
+  }
+
+  dialog {
+    width: min(360px, calc(100% - 32px));
+    padding: 18px;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  dialog::backdrop { background: rgba(17, 24, 39, .5); }
+  dialog p { margin: 0 0 16px; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  button {
+    min-height: 46px;
+    padding: 0 16px;
+    font: inherit;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--card);
+    color: var(--text);
+    cursor: pointer;
+  }
+  button.danger { color: var(--bad); }
+  :focus-visible { outline: 3px solid #93b4ff; outline-offset: 1px; }
+  #saveStatus { margin-top: 10px; font-size: .85rem; color: var(--muted); }
+  #saveStatus.error { color: var(--bad); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <h1>Calculateur de notes</h1>
+    <p id="subtitle"></p>
+  </header>
+
+  <section class="summary" aria-live="polite">
+    <div class="summary-text">
+      <div class="summary-label" id="semLabel">Moyenne du semestre</div>
+      <div class="summary-detail" id="semDetail"></div>
+    </div>
+    <div class="summary-value" id="semValue">—</div>
+    <button type="button" id="calcBtn">Calculer</button>
+  </section>
+
+  <main class="grid" id="classList"></main>
+
+  <div class="actions">
+    <button type="button" id="exportBtn">Exporter (JSON)</button>
+    <button type="button" id="importBtn">Importer (JSON)</button>
+    <button type="button" id="resetBtn" class="danger">Effacer les notes</button>
+    <input type="file" id="importFile" accept=".json,application/json" hidden>
+  </div>
+  <p id="saveStatus" role="status"></p>
+</div>
+
+<dialog id="confirmDialog" aria-labelledby="confirmText">
+  <p id="confirmText"></p>
+  <div class="dialog-actions">
+    <button type="button" value="cancel">Annuler</button>
+    <button type="button" value="ok" class="danger">Confirmer</button>
+  </div>
+</dialog>
+
+<script>
+"use strict";
+
+/* ================== CONFIGURATION — À MODIFIER ==================
+   - Modifiez librement : nom, coef, td, tp.
+   - Ne changez pas un "id" après avoir saisi des notes :
+     les notes sauvegardées sont liées à cet id.
+   - Pour ajouter une matière, copiez une ligne avec un nouvel id. */
+const CONFIG = {
+  filiere: "Robotique et systèmes intelligents",
+  semestreId: "s7",
+  semestreNom: "4ème année - semestre 1",
+  matieres: [
+    { id: "cslm",    nom: "Commande des systèmes linéaires multivariables", coef: 4, td: true,  tp: true  },
+    { id: "fpga",    nom: "FPGA",                               coef: 3, td: true,  tp: true  },
+    { id: "api",     nom: "API et supervision",                 coef: 3, td: true,  tp: true  },
+    { id: "tsa",     nom: "Traitement du signal avancé",        coef: 2, td: true,  tp: true  },
+    { id: "optim",   nom: "Techniques d'optimisation",          coef: 2, td: true,  tp: true  },
+    { id: "srm",     nom: "Structure robotique et modélisation", coef: 2, td: false, tp: true  },
+    { id: "haptique", nom: "Interfaces haptiques",              coef: 1, td: true,  tp: false },
+    { id: "ppp",     nom: "Projet personnel professionnel",     coef: 1, td: false, tp: false },
+    { id: "ethique", nom: "Éthique et normes",                  coef: 1, td: false, tp: false }
+  ]
+};
+
+/* ================== 2. ÉTAT ET PERSISTANCE ================== */
+const APP_ID = "calculateur-notes";
+const VERSION = 1;
+const STORAGE_KEY = "calculateurNotes.v1";
+const LABELS = { td: "TD", tp: "TP", examen: "Examen" };
+
+/* L'état ne contient que les saisies (notes et choix TD/TP).
+   Les noms et coefficients restent dans CONFIG. */
+function emptyState() {
+  return { app: APP_ID, version: VERSION, semestres: {} };
+}
+
+const isObject = v => v !== null && typeof v === "object" && !Array.isArray(v);
+const isSafeKey = k => /^[\w-]{1,40}$/.test(k) && !["__proto__", "constructor", "prototype"].includes(k);
+
+/* Vérifie un fichier ou une sauvegarde et n'en garde que les champs connus. */
+function validateState(data) {
+  if (!isObject(data) || data.app !== APP_ID) throw new Error("Ce fichier ne vient pas de cette application.");
+  if (data.version !== VERSION) throw new Error("Version de sauvegarde non prise en charge.");
+  if (!isObject(data.semestres)) throw new Error("Données des semestres manquantes.");
+
+  const clean = emptyState();
+  for (const [semId, sem] of Object.entries(data.semestres)) {
+    if (!isSafeKey(semId) || !isObject(sem) || !isObject(sem.matieres)) throw new Error("Semestre invalide.");
+    const matieres = {};
+    for (const [id, m] of Object.entries(sem.matieres)) {
+      if (!isSafeKey(id) || !isObject(m)) throw new Error("Matière invalide.");
+      const entry = { options: {}, notes: {} };
+      for (const key of ["td", "tp"]) {
+        const v = m.options?.[key];
+        if (v !== undefined && typeof v !== "boolean") throw new Error("Option TD/TP invalide.");
+        if (v !== undefined) entry.options[key] = v;
+      }
+      for (const key of Object.keys(LABELS)) {
+        const v = m.notes?.[key];
+        if (v !== undefined && (typeof v !== "string" || v.length > 10)) throw new Error("Note invalide.");
+        if (v !== undefined) entry.notes[key] = v;
+      }
+      matieres[id] = entry;
+    }
+    clean.semestres[semId] = { matieres };
+  }
+  return clean;
+}
+
+function showStatus(message, isError = false) {
+  const el = document.getElementById("saveStatus");
+  el.textContent = message;
+  el.classList.toggle("error", isError);
+}
+
+/* Renvoie une promesse : true si l'utilisateur confirme. */
+function askConfirm(message) {
+  const dialog = document.getElementById("confirmDialog");
+  document.getElementById("confirmText").textContent = message;
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
+  });
+}
+
+/* Pas de <form> : son envoi est lui aussi bloqué dans certains aperçus. */
+document.querySelector("#confirmDialog .dialog-actions").addEventListener("click", e => {
+  if (e.target.value) document.getElementById("confirmDialog").close(e.target.value);
+});
+
+let loadWarning = "";
+
+function loadState() {
+  let raw = null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? validateState(JSON.parse(raw)) : emptyState();
+  } catch (err) {
+    loadWarning = "Sauvegarde illisible ou stockage bloqué : démarrage à vide.";
+    // On conserve une copie des données illisibles avant tout écrasement.
+    try { if (raw) localStorage.setItem(STORAGE_KEY + ".corrompu", raw); } catch (_) {}
+    return emptyState();
+  }
+}
+
+let state = loadState();
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    showStatus("Enregistré automatiquement sur cet appareil.");
+  } catch (err) {
+    showStatus("Impossible d'enregistrer sur cet appareil. Exportez vos notes.", true);
+  }
+}
+
+/* Entrée d'une matière dans l'état (créée au besoin). */
+function getEntry(id) {
+  const sem = (state.semestres[CONFIG.semestreId] ??= { matieres: {} });
+  return (sem.matieres[id] ??= { options: {}, notes: {} });
+}
+
+/* Matière effective = valeurs par défaut + saisies. */
+function getMatiere(def) {
+  const entry = state.semestres[CONFIG.semestreId]?.matieres[def.id];
+  return {
+    ...def,
+    td: entry?.options.td ?? def.td,
+    tp: entry?.options.tp ?? def.tp,
+    notes: entry?.notes ?? {}
+  };
+}
+
+function exportState() {
+  const payload = { ...state, filiere: CONFIG.filiere, exporteLe: new Date().toISOString() };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `notes-sauvegarde-${new Date().toLocaleDateString("fr-CA")}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function importState(file) {
+  try {
+    if (file.size > 500000) throw new Error("Fichier trop volumineux.");
+    const next = validateState(JSON.parse(await file.text()));
+    if (!await askConfirm("Remplacer les notes actuelles par celles du fichier ?")) return;
+    state = next;
+    saveState();
+    renderClasses();
+  } catch (err) {
+    const reason = err instanceof SyntaxError ? "Le fichier n'est pas un JSON valide." : err.message;
+    showStatus("Importation impossible. " + reason, true);
+  }
+}
+
+/* ================== 3. MOTEUR DE CALCUL (fonctions pures) ================== */
+
+/* "12,5" ou "12.5" → 12.5. Renvoie { value, error }. */
+function parseGrade(text) {
+  const s = String(text ?? "").trim().replace(",", ".");
+  if (s === "") return { value: null, error: null };
+  if (!/^-?(\d+(\.\d*)?|\.\d+)$/.test(s)) return { value: null, error: "note non numérique" };
+  const n = Number(s);
+  if (n < 0 || n > 20) return { value: null, error: "note hors de l'intervalle 0–20" };
+  return { value: n, error: null };
+}
+
+function getWeights(hasTd, hasTp) {
+  if (hasTd && hasTp) return { td: 0.2, tp: 0.2, examen: 0.6 };
+  if (hasTd) return { td: 0.4, examen: 0.6 };
+  if (hasTp) return { tp: 0.4, examen: 0.6 };
+  return { examen: 1 };
+}
+
+/* La moyenne reste null tant qu'une note requise manque ou est invalide. */
+function classAverage(matiere) {
+  const missing = [];
+  const errors = {};
+  let total = 0;
+  for (const [key, weight] of Object.entries(getWeights(matiere.td, matiere.tp))) {
+    const { value, error } = parseGrade(matiere.notes[key]);
+    if (error) errors[key] = error;
+    else if (value === null) missing.push(key);
+    else total += value * weight;
+  }
+  const complete = missing.length === 0 && Object.keys(errors).length === 0;
+  return { average: complete ? total : null, missing, errors };
+}
+
+/* Moyenne pondérée des matières complètes uniquement. */
+function weightedAverage(items) {
+  let sum = 0, coefs = 0, count = 0;
+  for (const { average, coef } of items) {
+    if (average === null || !(coef > 0)) continue;
+    sum += average * coef;
+    coefs += coef;
+    count++;
+  }
+  return { average: coefs ? sum / coefs : null, count };
+}
+
+/* ================== 4. INTERFACE ================== */
+const round2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+const format = n => n === null ? "—" : round2(n).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const gradeClass = n => n === null ? "" : round2(n) >= 10 ? "ok" : "bad";
+
+function createElement(tag, props = {}, children = []) {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...children);
+  return el;
+}
+
+function createCard(def) {
+  const m = getMatiere(def);
+  const card = createElement("article", { className: "card" });
+  card.dataset.id = def.id;
+
+  const head = createElement("div", { className: "card-head" }, [
+    createElement("div", {}, [
+      createElement("h2", { textContent: m.nom }),
+      createElement("div", { className: "coef", textContent: `Coefficient ${m.coef}` })
+    ]),
+    createElement("div", { className: "avg", textContent: "—" })
+  ]);
+
+  const toggles = createElement("div", { className: "toggles" }, ["td", "tp"].map(key => {
+    const input = createElement("input", { type: "checkbox", checked: m[key] });
+    input.dataset.option = key;
+    return createElement("label", { className: "toggle" }, [input, LABELS[key]]);
+  }));
+
+  const fields = createElement("div", { className: "fields" }, Object.keys(LABELS).map(key => {
+    const input = createElement("input", {
+      type: "text", inputMode: "decimal", autocomplete: "off",
+      maxLength: 6, placeholder: LABELS[key], value: m.notes[key] ?? "",
+      disabled: key !== "examen" && !m[key]
+    });
+    input.dataset.note = key;
+    input.setAttribute("aria-label", `${LABELS[key]} – ${m.nom}`);
+    return createElement("div", { className: "field" }, [input]);
+  }));
+
+  card.append(head, toggles, fields);
+  return card;
+}
+
+/* Moyenne du semestre figée au dernier appui sur « Calculer » (null : jamais appuyé).
+   Après cet appui, les champs requis vides passent aussi en rouge. */
+let shown = null;
+
+function renderClasses() {
+  document.getElementById("classList").replaceChildren(...CONFIG.matieres.map(createCard));
+  shown = null;
+  updateResults();
+}
+
+/* Met à jour les résultats sans recréer les champs (le clavier reste ouvert). */
+function updateResults(recalculate = false) {
+  const calculated = recalculate || shown !== null;
+  const items = CONFIG.matieres.map(def => {
+    const m = getMatiere(def);
+    const result = classAverage(m);
+    const card = document.querySelector(`.card[data-id="${def.id}"]`);
+
+    const avg = card.querySelector(".avg");
+    avg.textContent = format(result.average);
+    avg.className = "avg " + gradeClass(result.average);
+
+    card.querySelectorAll("[data-note]").forEach(input => {
+      const key = input.dataset.note;
+      const emptyRequired = calculated && result.missing.includes(key);
+      input.setAttribute("aria-invalid", String(Boolean(result.errors[key]) || emptyRequired));
+    });
+
+    return { average: result.average, coef: m.coef };
+  });
+
+  const sem = weightedAverage(items);
+  if (recalculate) shown = sem;
+
+  const stale = shown !== null && (shown.count !== sem.count || format(shown.average) !== format(sem.average));
+  const value = document.getElementById("semValue");
+  value.textContent = shown ? format(shown.average) : "—";
+  value.classList.toggle("stale", stale);
+  document.getElementById("semLabel").textContent =
+    shown && shown.count && shown.count < items.length ? "Moyenne provisoire" : "Moyenne du semestre";
+  document.getElementById("semDetail").textContent =
+    stale ? "Notes modifiées : appuyez sur Calculer" : `${sem.count} / ${items.length} matières complètes`;
+}
+
+/* ---------- Événements ---------- */
+const classList = document.getElementById("classList");
+
+classList.addEventListener("input", e => {
+  const { note } = e.target.dataset;
+  if (!note) return;
+  getEntry(e.target.closest(".card").dataset.id).notes[note] = e.target.value;
+  saveState();
+  updateResults();
+});
+
+classList.addEventListener("change", e => {
+  const { option } = e.target.dataset;
+  if (!option) return;
+  const card = e.target.closest(".card");
+  getEntry(card.dataset.id).options[option] = e.target.checked;
+  // La note est conservée même si le champ est grisé.
+  card.querySelector(`[data-note="${option}"]`).disabled = !e.target.checked;
+  saveState();
+  updateResults();
+});
+
+document.getElementById("calcBtn").addEventListener("click", () => updateResults(true));
+
+document.getElementById("exportBtn").addEventListener("click", exportState);
+document.getElementById("importBtn").addEventListener("click", () => document.getElementById("importFile").click());
+document.getElementById("importFile").addEventListener("change", e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (file) importState(file);
+});
+
+document.getElementById("resetBtn").addEventListener("click", async () => {
+  if (!await askConfirm("Effacer toutes les notes et les choix TD/TP ?")) return;
+  state = emptyState();
+  saveState();
+  renderClasses();
+});
+
+/* ---------- Démarrage ---------- */
+document.getElementById("subtitle").textContent = `${CONFIG.filiere} · ${CONFIG.semestreNom}`;
+renderClasses();
+if (loadWarning) showStatus(loadWarning, true);
+else showStatus("Vos notes sont enregistrées automatiquement sur cet appareil.");
+</script>
+</body>
+</html>
