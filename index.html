@@ -69,7 +69,21 @@
   }
   .card-head { display: flex; justify-content: space-between; gap: 10px; }
   .card h2 { margin: 0; font-size: 1.02rem; overflow-wrap: anywhere; }
-  .coef { color: var(--muted); font-size: .85rem; }
+  .coef { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: var(--muted); font-size: .85rem; }
+  .coef input {
+    width: 64px;
+    min-height: 40px;
+    font-size: 1rem;
+    text-align: center;
+    color: var(--text);
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .coef input[aria-invalid="true"] { border: 2px solid var(--bad); background: #fef2f2; }
+  .tabs { display: flex; gap: 8px; margin-top: 12px; }
+  .tabs button { flex: 1; }
+  .tabs button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
   .avg { font-size: 1.45rem; font-weight: 700; white-space: nowrap; }
   .avg.ok { color: var(--ok); }
   .avg.bad { color: var(--bad); }
@@ -146,6 +160,7 @@
   <header>
     <h1>Calculateur de notes</h1>
     <p id="subtitle"></p>
+    <nav class="tabs" id="tabs" aria-label="Choix du semestre"></nav>
   </header>
 
   <section class="summary" aria-live="polite">
@@ -180,15 +195,14 @@
 "use strict";
 
 /* ================== CONFIGURATION — À MODIFIER ==================
-   - Modifiez librement : nom, coef, td, tp.
+   - Modifiez librement : nom, coef, td, tp (le coef se change aussi dans l'application).
    - Ne changez pas un "id" après avoir saisi des notes :
      les notes sauvegardées sont liées à cet id.
    - Pour ajouter une matière, copiez une ligne avec un nouvel id. */
 const CONFIG = {
   filiere: "Robotique et systèmes intelligents",
-  semestreId: "s7",
-  semestreNom: "4ème année - semestre 1",
-  matieres: [
+  semestres: [
+    { id: "s7", onglet: "Semestre 1", nom: "4ème année - semestre 1", matieres: [
     { id: "cslm",    nom: "Commande des systèmes linéaires multivariables", coef: 4, td: true,  tp: true  },
     { id: "fpga",    nom: "FPGA",                               coef: 3, td: true,  tp: true  },
     { id: "api",     nom: "API et supervision",                 coef: 3, td: true,  tp: true  },
@@ -198,17 +212,30 @@ const CONFIG = {
     { id: "haptique", nom: "Interfaces haptiques",              coef: 1, td: true,  tp: false },
     { id: "ppp",     nom: "Projet personnel professionnel",     coef: 1, td: false, tp: false },
     { id: "ethique", nom: "Éthique et normes",                  coef: 1, td: false, tp: false }
+    ] },
+    { id: "s8", onglet: "Semestre 2", nom: "4ème année - semestre 2", matieres: [
+    { id: "csnl",    nom: "Commande des systèmes non linéaires",    coef: 4, td: true,  tp: true  },
+    { id: "pnr",     nom: "Planification et navigation robotique", coef: 2, td: true,  tp: true  },
+    { id: "image",   nom: "Traitement d’image",                    coef: 2, td: false, tp: true  },
+    { id: "str",     nom: "Systèmes Temps Réel",                   coef: 3, td: true,  tp: true  },
+    { id: "tia",     nom: "Techniques d'intelligence artificielle", coef: 2, td: true, tp: true  },
+    { id: "projet2", nom: "Projet de robotique 2",                 coef: 2, td: false, tp: false },
+    { id: "rii",     nom: "Réseaux informatiques industriels",     coef: 1, td: false, tp: true  },
+    { id: "stage2",  nom: "Stage en entreprise 2",                 coef: 1, td: false, tp: false },
+    { id: "normes",  nom: "Normes et installation électrique",     coef: 1, td: false, tp: false }
+    ] }
   ]
 };
 
 /* ================== 2. ÉTAT ET PERSISTANCE ================== */
 const APP_ID = "calculateur-notes";
-const VERSION = 1;
-const STORAGE_KEY = "calculateurNotes.v1";
+const VERSION = 2; // 2 : coefficients modifiables (les fichiers en version 1 restent lisibles)
+const STORAGE_KEY = "calculateurNotes.v1"; // ne pas changer : notes déjà enregistrées
+const TAB_KEY = "calculateurNotes.onglet";
 const LABELS = { td: "TD", tp: "TP", examen: "Examen" };
 
-/* L'état ne contient que les saisies (notes et choix TD/TP).
-   Les noms et coefficients restent dans CONFIG. */
+/* L'état ne contient que les saisies (notes, choix TD/TP, coefficients corrigés).
+   Les noms et valeurs par défaut restent dans CONFIG. */
 function emptyState() {
   return { app: APP_ID, version: VERSION, semestres: {} };
 }
@@ -216,10 +243,12 @@ function emptyState() {
 const isObject = v => v !== null && typeof v === "object" && !Array.isArray(v);
 const isSafeKey = k => /^[\w-]{1,40}$/.test(k) && !["__proto__", "constructor", "prototype"].includes(k);
 
+const isValidCoef = n => typeof n === "number" && n > 0 && n <= 20;
+
 /* Vérifie un fichier ou une sauvegarde et n'en garde que les champs connus. */
 function validateState(data) {
   if (!isObject(data) || data.app !== APP_ID) throw new Error("Ce fichier ne vient pas de cette application.");
-  if (data.version !== VERSION) throw new Error("Version de sauvegarde non prise en charge.");
+  if (![1, VERSION].includes(data.version)) throw new Error("Version de sauvegarde non prise en charge.");
   if (!isObject(data.semestres)) throw new Error("Données des semestres manquantes.");
 
   const clean = emptyState();
@@ -238,6 +267,10 @@ function validateState(data) {
         const v = m.notes?.[key];
         if (v !== undefined && (typeof v !== "string" || v.length > 10)) throw new Error("Note invalide.");
         if (v !== undefined) entry.notes[key] = v;
+      }
+      if (m.coef !== undefined) {
+        if (!isValidCoef(m.coef)) throw new Error("Coefficient invalide.");
+        entry.coef = m.coef;
       }
       matieres[id] = entry;
     }
@@ -285,6 +318,12 @@ function loadState() {
 
 let state = loadState();
 
+/* Semestre affiché, mémorisé à part (il ne fait pas partie de la sauvegarde). */
+let activeSem = CONFIG.semestres[0];
+try {
+  activeSem = CONFIG.semestres.find(x => x.id === localStorage.getItem(TAB_KEY)) ?? activeSem;
+} catch (_) {}
+
 function saveState() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -296,15 +335,16 @@ function saveState() {
 
 /* Entrée d'une matière dans l'état (créée au besoin). */
 function getEntry(id) {
-  const sem = (state.semestres[CONFIG.semestreId] ??= { matieres: {} });
+  const sem = (state.semestres[activeSem.id] ??= { matieres: {} });
   return (sem.matieres[id] ??= { options: {}, notes: {} });
 }
 
 /* Matière effective = valeurs par défaut + saisies. */
 function getMatiere(def) {
-  const entry = state.semestres[CONFIG.semestreId]?.matieres[def.id];
+  const entry = state.semestres[activeSem.id]?.matieres[def.id];
   return {
     ...def,
+    coef: entry?.coef ?? def.coef,
     td: entry?.options.td ?? def.td,
     tp: entry?.options.tp ?? def.tp,
     notes: entry?.notes ?? {}
@@ -327,9 +367,10 @@ async function importState(file) {
   try {
     if (file.size > 500000) throw new Error("Fichier trop volumineux.");
     const next = validateState(JSON.parse(await file.text()));
-    if (!await askConfirm("Remplacer les notes actuelles par celles du fichier ?")) return;
+    if (!await askConfirm("Remplacer les notes et coefficients des deux semestres par ceux du fichier ?")) return;
     state = next;
     saveState();
+    shown.clear();
     renderClasses();
   } catch (err) {
     const reason = err instanceof SyntaxError ? "Le fichier n'est pas un JSON valide." : err.message;
@@ -347,6 +388,13 @@ function parseGrade(text) {
   const n = Number(s);
   if (n < 0 || n > 20) return { value: null, error: "note hors de l'intervalle 0–20" };
   return { value: n, error: null };
+}
+
+/* Coefficient saisi → nombre, ou null s'il n'est pas utilisable. */
+function parseCoef(text) {
+  const s = String(text).trim().replace(",", ".");
+  const n = /^(\d+(\.\d*)?|\.\d+)$/.test(s) ? Number(s) : NaN;
+  return isValidCoef(n) ? n : null;
 }
 
 function getWeights(hasTd, hasTp) {
@@ -394,6 +442,15 @@ function createElement(tag, props = {}, children = []) {
   return el;
 }
 
+function createCoefField(m) {
+  const input = createElement("input", {
+    type: "text", inputMode: "decimal", autocomplete: "off", maxLength: 4, value: String(m.coef).replace(".", ",")
+  });
+  input.dataset.coef = "";
+  input.setAttribute("aria-label", `Coefficient – ${m.nom}`);
+  return createElement("label", { className: "coef" }, ["Coefficient", input]);
+}
+
 function createCard(def) {
   const m = getMatiere(def);
   const card = createElement("article", { className: "card" });
@@ -402,7 +459,7 @@ function createCard(def) {
   const head = createElement("div", { className: "card-head" }, [
     createElement("div", {}, [
       createElement("h2", { textContent: m.nom }),
-      createElement("div", { className: "coef", textContent: `Coefficient ${m.coef}` })
+      createCoefField(m)
     ]),
     createElement("div", { className: "avg", textContent: "—" })
   ]);
@@ -428,20 +485,23 @@ function createCard(def) {
   return card;
 }
 
-/* Moyenne du semestre figée au dernier appui sur « Calculer » (null : jamais appuyé).
-   Après cet appui, les champs requis vides passent aussi en rouge. */
-let shown = null;
+/* Moyenne de chaque semestre figée au dernier appui sur « Calculer » (absente : jamais appuyé).
+   Après cet appui, les champs requis vides de ce semestre passent aussi en rouge. */
+const shown = new Map();
 
 function renderClasses() {
-  document.getElementById("classList").replaceChildren(...CONFIG.matieres.map(createCard));
-  shown = null;
+  document.getElementById("subtitle").textContent = `${CONFIG.filiere} · ${activeSem.nom}`;
+  document.querySelectorAll("#tabs button").forEach(b => {
+    b.setAttribute("aria-pressed", String(b.dataset.sem === activeSem.id));
+  });
+  document.getElementById("classList").replaceChildren(...activeSem.matieres.map(createCard));
   updateResults();
 }
 
 /* Met à jour les résultats sans recréer les champs (le clavier reste ouvert). */
 function updateResults(recalculate = false) {
-  const calculated = recalculate || shown !== null;
-  const items = CONFIG.matieres.map(def => {
+  const calculated = recalculate || shown.has(activeSem.id);
+  const items = activeSem.matieres.map(def => {
     const m = getMatiere(def);
     const result = classAverage(m);
     const card = document.querySelector(`.card[data-id="${def.id}"]`);
@@ -460,22 +520,33 @@ function updateResults(recalculate = false) {
   });
 
   const sem = weightedAverage(items);
-  if (recalculate) shown = sem;
+  if (recalculate) shown.set(activeSem.id, sem);
+  const frozen = shown.get(activeSem.id);
 
-  const stale = shown !== null && (shown.count !== sem.count || format(shown.average) !== format(sem.average));
+  const stale = frozen !== undefined && (frozen.count !== sem.count || format(frozen.average) !== format(sem.average));
   const value = document.getElementById("semValue");
-  value.textContent = shown ? format(shown.average) : "—";
+  value.textContent = frozen ? format(frozen.average) : "—";
   value.classList.toggle("stale", stale);
   document.getElementById("semLabel").textContent =
-    shown && shown.count && shown.count < items.length ? "Moyenne provisoire" : "Moyenne du semestre";
+    frozen && frozen.count && frozen.count < items.length ? "Moyenne provisoire" : "Moyenne du semestre";
   document.getElementById("semDetail").textContent =
-    stale ? "Notes modifiées : appuyez sur Calculer" : `${sem.count} / ${items.length} matières complètes`;
+    stale ? "Modifications : appuyez sur Calculer" : `${sem.count} / ${items.length} matières complètes`;
 }
 
 /* ---------- Événements ---------- */
 const classList = document.getElementById("classList");
 
 classList.addEventListener("input", e => {
+  if (e.target.dataset.coef !== undefined) {
+    // Seul un coefficient valide est enregistré ; sinon le précédent reste actif.
+    const coef = parseCoef(e.target.value);
+    e.target.setAttribute("aria-invalid", String(coef === null));
+    if (coef === null) return;
+    getEntry(e.target.closest(".card").dataset.id).coef = coef;
+    saveState();
+    updateResults();
+    return;
+  }
   const { note } = e.target.dataset;
   if (!note) return;
   getEntry(e.target.closest(".card").dataset.id).notes[note] = e.target.value;
@@ -494,6 +565,26 @@ classList.addEventListener("change", e => {
   updateResults();
 });
 
+/* En quittant un coefficient vide ou invalide, on réaffiche la valeur utilisée. */
+classList.addEventListener("focusout", e => {
+  if (e.target.dataset.coef === undefined) return;
+  const def = activeSem.matieres.find(d => d.id === e.target.closest(".card").dataset.id);
+  if (!def) return;
+  e.target.value = String(getMatiere(def).coef).replace(".", ",");
+  e.target.setAttribute("aria-invalid", "false");
+});
+
+document.getElementById("tabs").append(...CONFIG.semestres.map(sem => {
+  const button = createElement("button", { type: "button", textContent: sem.onglet });
+  button.dataset.sem = sem.id;
+  button.addEventListener("click", () => {
+    activeSem = sem;
+    try { localStorage.setItem(TAB_KEY, sem.id); } catch (_) {}
+    renderClasses();
+  });
+  return button;
+}));
+
 document.getElementById("calcBtn").addEventListener("click", () => updateResults(true));
 
 document.getElementById("exportBtn").addEventListener("click", exportState);
@@ -505,14 +596,18 @@ document.getElementById("importFile").addEventListener("change", e => {
 });
 
 document.getElementById("resetBtn").addEventListener("click", async () => {
-  if (!await askConfirm("Effacer toutes les notes et les choix TD/TP ?")) return;
-  state = emptyState();
+  const sem = activeSem;
+  if (!await askConfirm(`Effacer les notes et les choix TD/TP du ${sem.onglet.toLowerCase()} ? Les coefficients sont conservés.`)) return;
+  for (const entry of Object.values(state.semestres[sem.id]?.matieres ?? {})) {
+    entry.notes = {};
+    entry.options = {};
+  }
   saveState();
+  shown.delete(sem.id);
   renderClasses();
 });
 
 /* ---------- Démarrage ---------- */
-document.getElementById("subtitle").textContent = `${CONFIG.filiere} · ${CONFIG.semestreNom}`;
 renderClasses();
 if (loadWarning) showStatus(loadWarning, true);
 else showStatus("Vos notes sont enregistrées automatiquement sur cet appareil.");
