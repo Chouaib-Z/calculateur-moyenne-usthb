@@ -94,6 +94,12 @@
   .tabs { display: flex; gap: 8px; margin-top: 12px; }
   .tabs button { flex: 1; padding: 0 8px; }
   .tabs button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .back { min-height: 40px; margin-bottom: 8px; padding: 0 12px; font-size: .9rem; }
+  .filieres { display: grid; gap: 12px; margin-top: 16px; }
+  @media (min-width: 680px) { .filieres { grid-template-columns: 1fr 1fr; } }
+  .filiere-btn { display: block; width: 100%; min-height: 72px; padding: 14px 16px; text-align: left; font-size: 1.05rem; }
+  .filiere-btn small { display: block; margin-top: 2px; font-weight: 400; font-size: .85rem; color: var(--muted); }
+  .home-import { margin-top: 20px; }
   .avg { font-size: 1.45rem; font-weight: 700; white-space: nowrap; }
   .avg.ok { color: var(--ok); }
   .avg.bad { color: var(--bad); }
@@ -168,30 +174,44 @@
 
 <div class="wrap">
   <header>
+    <button type="button" id="homeBtn" class="back" hidden>← Filières</button>
     <h1>Calculateur de notes</h1>
     <p id="subtitle"></p>
-    <nav class="tabs" id="tabs" aria-label="Choix du semestre"></nav>
   </header>
 
-  <section class="summary" aria-live="polite">
-    <div class="summary-text">
-      <div class="summary-label" id="semLabel">Moyenne du semestre</div>
-      <div class="summary-detail" id="semDetail"></div>
+  <!-- Écran d'accueil : choix de la filière ou importation d'une sauvegarde -->
+  <section id="homeView" hidden>
+    <div class="filieres" id="filiereList"></div>
+    <div class="actions home-import">
+      <button type="button" id="homeImportBtn">Importer une sauvegarde (JSON)</button>
     </div>
-    <div class="summary-value" id="semValue">—</div>
-    <button type="button" id="calcBtn">Calculer</button>
   </section>
 
-  <section class="year" id="yearView" hidden aria-live="polite"></section>
+  <!-- Page d'une filière -->
+  <div id="majorView" hidden>
+    <nav class="tabs" id="tabs" aria-label="Choix du semestre"></nav>
 
-  <main class="grid" id="classList"></main>
+    <section class="summary" aria-live="polite">
+      <div class="summary-text">
+        <div class="summary-label" id="semLabel">Moyenne du semestre</div>
+        <div class="summary-detail" id="semDetail"></div>
+      </div>
+      <div class="summary-value" id="semValue">—</div>
+      <button type="button" id="calcBtn">Calculer</button>
+    </section>
 
-  <div class="actions">
-    <button type="button" id="exportBtn">Exporter (JSON)</button>
-    <button type="button" id="importBtn">Importer (JSON)</button>
-    <button type="button" id="resetBtn" class="danger">Effacer les notes</button>
-    <input type="file" id="importFile" accept=".json,application/json" hidden>
+    <section class="year" id="yearView" hidden aria-live="polite"></section>
+
+    <main class="grid" id="classList"></main>
+
+    <div class="actions">
+      <button type="button" id="exportBtn">Exporter (JSON)</button>
+      <button type="button" id="importBtn">Importer (JSON)</button>
+      <button type="button" id="resetBtn" class="danger">Effacer les notes</button>
+    </div>
   </div>
+
+  <input type="file" id="importFile" accept=".json,application/json" hidden>
   <p id="saveStatus" role="status"></p>
 </div>
 
@@ -210,10 +230,11 @@
    - Modifiez librement : nom, coef, td, tp (le coef se change aussi dans l'application).
    - Ne changez pas un "id" après avoir saisi des notes :
      les notes sauvegardées sont liées à cet id.
-   - Pour ajouter une matière, copiez une ligne avec un nouvel id. */
+   - Pour ajouter une matière, copiez une ligne avec un nouvel id.
+   - examen: false : matière sans examen (la note TD ou TP compte alors pour 100 %). */
 const CONFIG = {
-  filiere: "Robotique et systèmes intelligents",
-  semestres: [
+  filieres: [
+  { id: "robotique", nom: "Robotique et systèmes intelligents", semestres: [
     { id: "s7", onglet: "Semestre 1", nom: "4ème année - semestre 1", matieres: [
     { id: "cslm",    nom: "Commande des systèmes linéaires multivariables", coef: 4, td: true,  tp: true  },
     { id: "fpga",    nom: "FPGA",                               coef: 3, td: true,  tp: true  },
@@ -236,36 +257,61 @@ const CONFIG = {
     { id: "stage2",  nom: "Stage en entreprise 2",                 coef: 1, td: false, tp: false },
     { id: "normes",  nom: "Normes et installation électrique",     coef: 1, td: false, tp: false }
     ] }
+  ] },
+
+  { id: "elec", nom: "Électronique industrielle", semestres: [
+    { id: "s1", onglet: "Semestre 1", nom: "Semestre 1", matieres: [
+    { id: "api",      nom: "API",                              coef: 3, td: true,  tp: true  },
+    { id: "rf",       nom: "Électronique RF",                  coef: 3, td: true,  tp: true  },
+    { id: "cem",      nom: "Compatibilité électromagnétique",  coef: 1, td: false, tp: false },
+    { id: "biomed",   nom: "Ingénierie biomédicale",           coef: 1, td: false, tp: false },
+    { id: "normes",   nom: "Respect des normes et éthiques",   coef: 1, td: false, tp: false },
+    { id: "asserv",   nom: "Asservissement échantillonné",     coef: 3, td: true,  tp: true  },
+    { id: "risc",     nom: "Microcontrôleurs RISC",            coef: 3, td: true,  tp: true  },
+    { id: "fiab",     nom: "Fiabilité et maintenance",         coef: 1, td: false, tp: true  },
+    { id: "python",   nom: "Programmation avancée en python",  coef: 2, td: false, tp: true  },
+    { id: "ppp",      nom: "Projet Personnel Professionnel",   coef: 1, td: false, tp: true, examen: false }
+    ] },
+    { id: "s2", onglet: "Semestre 2", nom: "Semestre 2", matieres: [
+    { id: "supervision", nom: "Supervision des systèmes industriels", coef: 3, td: true,  tp: true  },
+    { id: "dsp",      nom: "DSP",                              coef: 3, td: true,  tp: true  },
+    { id: "vhdl",     nom: "FPGA et VHDL",                     coef: 3, td: true,  tp: true  },
+    { id: "comnum",   nom: "Communication numériques-fondements", coef: 3, td: true, tp: true },
+    { id: "embarques", nom: "Conception des systèmes embarqués", coef: 2, td: false, tp: true  },
+    { id: "images",   nom: "Introduction au Traitement d’Images", coef: 1, td: false, tp: true  },
+    { id: "stage2",   nom: "Stage en entreprise 2",            coef: 1, td: false, tp: true, examen: false },
+    { id: "iaapp",    nom: "Éléments de l’IA appliquée",       coef: 2, td: true,  tp: false },
+    { id: "aajouter", nom: "Matière à définir",                coef: 1, td: false, tp: false }
+    ] }
+  ] }
   ]
 };
 
 /* ================== 2. ÉTAT ET PERSISTANCE ================== */
 const APP_ID = "calculateur-notes";
-const VERSION = 2; // 2 : coefficients modifiables (les fichiers en version 1 restent lisibles)
+const VERSION = 3; // 3 : plusieurs filières (les versions 1 et 2 restent lisibles)
 const STORAGE_KEY = "calculateurNotes.v1"; // ne pas changer : notes déjà enregistrées
 const TAB_KEY = "calculateurNotes.onglet";
 const YEAR_TAB = "annee";
 const LABELS = { td: "TD", tp: "TP", examen: "Examen" };
 
-/* L'état ne contient que les saisies (notes, choix TD/TP, coefficients corrigés).
+/* L'état ne contient que les saisies (notes, choix TD/TP, coefficients corrigés),
+   rangées par filière, plus la filière sélectionnée (null : écran d'accueil).
    Les noms et valeurs par défaut restent dans CONFIG. */
 function emptyState() {
-  return { app: APP_ID, version: VERSION, semestres: {} };
+  return { app: APP_ID, version: VERSION, filiere: null, filieres: {} };
 }
 
 const isObject = v => v !== null && typeof v === "object" && !Array.isArray(v);
 const isSafeKey = k => /^[\w-]{1,40}$/.test(k) && !["__proto__", "constructor", "prototype"].includes(k);
-
 const isValidCoef = n => typeof n === "number" && n > 0 && n <= 20;
+const filiereExists = id => CONFIG.filieres.some(f => f.id === id);
 
-/* Vérifie un fichier ou une sauvegarde et n'en garde que les champs connus. */
-function validateState(data) {
-  if (!isObject(data) || data.app !== APP_ID) throw new Error("Ce fichier ne vient pas de cette application.");
-  if (![1, VERSION].includes(data.version)) throw new Error("Version de sauvegarde non prise en charge.");
-  if (!isObject(data.semestres)) throw new Error("Données des semestres manquantes.");
-
-  const clean = emptyState();
-  for (const [semId, sem] of Object.entries(data.semestres)) {
+/* Vérifie les semestres d'une filière et n'en garde que les champs connus. */
+function cleanSemestres(semestres) {
+  if (!isObject(semestres)) throw new Error("Données des semestres manquantes.");
+  const clean = {};
+  for (const [semId, sem] of Object.entries(semestres)) {
     if (!isSafeKey(semId) || !isObject(sem) || !isObject(sem.matieres)) throw new Error("Semestre invalide.");
     const matieres = {};
     for (const [id, m] of Object.entries(sem.matieres)) {
@@ -287,8 +333,32 @@ function validateState(data) {
       }
       matieres[id] = entry;
     }
-    clean.semestres[semId] = { matieres };
+    clean[semId] = { matieres };
   }
+  return clean;
+}
+
+/* Vérifie un fichier ou une sauvegarde. Les versions 1 et 2 (une seule filière,
+   Robotique) sont converties au format actuel. */
+function validateState(data) {
+  if (!isObject(data) || data.app !== APP_ID) throw new Error("Ce fichier ne vient pas de cette application.");
+  if (![1, 2, VERSION].includes(data.version)) throw new Error("Version de sauvegarde non prise en charge.");
+
+  const clean = emptyState();
+  if (data.version < 3) {
+    clean.filieres.robotique = { semestres: cleanSemestres(data.semestres) };
+    clean.filiere = "robotique";
+    return clean;
+  }
+  if (data.filiere !== null && !(typeof data.filiere === "string" && filiereExists(data.filiere))) {
+    throw new Error("Filière inconnue.");
+  }
+  if (!isObject(data.filieres)) throw new Error("Données des filières manquantes.");
+  for (const [id, f] of Object.entries(data.filieres)) {
+    if (!isSafeKey(id) || !filiereExists(id) || !isObject(f)) throw new Error("Filière inconnue.");
+    clean.filieres[id] = { semestres: cleanSemestres(f.semestres) };
+  }
+  clean.filiere = data.filiere;
   return clean;
 }
 
@@ -331,14 +401,18 @@ function loadState() {
 
 let state = loadState();
 
-/* Semestre affiché, mémorisé à part (il ne fait pas partie de la sauvegarde). */
-let activeSem = CONFIG.semestres[0];
+/* Filière et semestre affichés. Le semestre (ou « Année ») est mémorisé à part :
+   il ne fait pas partie de la sauvegarde. */
+let activeFiliere = null;
+let activeSem = null;
 let yearView = false;
-try {
-  const saved = localStorage.getItem(TAB_KEY);
+
+function loadTab() {
+  let saved = null;
+  try { saved = localStorage.getItem(TAB_KEY); } catch (_) {}
   yearView = saved === YEAR_TAB;
-  activeSem = CONFIG.semestres.find(x => x.id === saved) ?? activeSem;
-} catch (_) {}
+  activeSem = activeFiliere.semestres.find(x => x.id === saved) ?? activeFiliere.semestres[0];
+}
 
 function saveState() {
   try {
@@ -351,24 +425,26 @@ function saveState() {
 
 /* Entrée d'une matière dans l'état (créée au besoin). */
 function getEntry(id) {
-  const sem = (state.semestres[activeSem.id] ??= { matieres: {} });
+  const fil = (state.filieres[activeFiliere.id] ??= { semestres: {} });
+  const sem = (fil.semestres[activeSem.id] ??= { matieres: {} });
   return (sem.matieres[id] ??= { options: {}, notes: {} });
 }
 
 /* Matière effective = valeurs par défaut + saisies. */
 function getMatiere(def, sem = activeSem) {
-  const entry = state.semestres[sem.id]?.matieres[def.id];
+  const entry = state.filieres[activeFiliere.id]?.semestres[sem.id]?.matieres[def.id];
   return {
     ...def,
     coef: entry?.coef ?? def.coef,
     td: entry?.options.td ?? def.td,
     tp: entry?.options.tp ?? def.tp,
+    examen: def.examen !== false,
     notes: entry?.notes ?? {}
   };
 }
 
 function exportState() {
-  const payload = { ...state, filiere: CONFIG.filiere, exporteLe: new Date().toISOString() };
+  const payload = { ...state, filiereNom: activeFiliere?.nom, exporteLe: new Date().toISOString() };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -383,11 +459,11 @@ async function importState(file) {
   try {
     if (file.size > 500000) throw new Error("Fichier trop volumineux.");
     const next = validateState(JSON.parse(await file.text()));
-    if (!await askConfirm("Remplacer les notes et coefficients des deux semestres par ceux du fichier ?")) return;
+    if (!next.filiere) throw new Error("Le fichier ne contient aucune filière sélectionnée.");
+    const hasData = Object.keys(state.filieres).length > 0;
+    if (hasData && !await askConfirm("Remplacer vos notes et coefficients enregistrés par ceux du fichier ?")) return;
     state = next;
-    saveState();
-    shown.clear();
-    renderClasses();
+    selectFiliere(next.filiere); // enregistre, puis ouvre la page de la filière
   } catch (err) {
     const reason = err instanceof SyntaxError ? "Le fichier n'est pas un JSON valide." : err.message;
     showStatus("Importation impossible. " + reason, true);
@@ -413,7 +489,14 @@ function parseCoef(text) {
   return isValidCoef(n) ? n : null;
 }
 
-function getWeights(hasTd, hasTp) {
+/* Poids de chaque évaluation active. Sans examen, TD et/ou TP se partagent les 100 %. */
+function getWeights(hasTd, hasTp, hasExam = true) {
+  if (!hasExam) {
+    if (hasTd && hasTp) return { td: 0.5, tp: 0.5 };
+    if (hasTd) return { td: 1 };
+    if (hasTp) return { tp: 1 };
+    return {};
+  }
   if (hasTd && hasTp) return { td: 0.2, tp: 0.2, examen: 0.6 };
   if (hasTd) return { td: 0.4, examen: 0.6 };
   if (hasTp) return { tp: 0.4, examen: 0.6 };
@@ -425,7 +508,9 @@ function classAverage(matiere) {
   const missing = [];
   const errors = {};
   let total = 0;
-  for (const [key, weight] of Object.entries(getWeights(matiere.td, matiere.tp))) {
+  const weights = getWeights(matiere.td, matiere.tp, matiere.examen);
+  if (Object.keys(weights).length === 0) return { average: null, missing, errors }; // aucune évaluation active
+  for (const [key, weight] of Object.entries(weights)) {
     const { value, error } = parseGrade(matiere.notes[key]);
     if (error) errors[key] = error;
     else if (value === null) missing.push(key);
@@ -490,7 +575,7 @@ function createCard(def) {
     const input = createElement("input", {
       type: "text", inputMode: "decimal", autocomplete: "off",
       maxLength: 6, placeholder: LABELS[key], value: m.notes[key] ?? "",
-      disabled: key !== "examen" && !m[key]
+      disabled: !m[key]
     });
     input.dataset.note = key;
     input.setAttribute("aria-label", `${LABELS[key]} – ${m.nom}`);
@@ -509,7 +594,7 @@ const shown = new Map();
    Année = (moyenne du semestre 1 + moyenne du semestre 2) / 2.
    Un semestre sans aucune matière complète est ignoré (résultat provisoire). */
 function renderYear() {
-  const results = CONFIG.semestres.map(sem => {
+  const results = activeFiliere.semestres.map(sem => {
     const items = sem.matieres.map(def => {
       const m = getMatiere(def, sem);
       return { average: classAverage(m).average, coef: m.coef };
@@ -540,7 +625,7 @@ function yearCard(title, detail, average, isTotal = false) {
 }
 
 function renderClasses() {
-  document.getElementById("subtitle").textContent = `${CONFIG.filiere} · ${yearView ? "Année" : activeSem.nom}`;
+  document.getElementById("subtitle").textContent = `${activeFiliere.nom} · ${yearView ? "Année" : activeSem.nom}`;
   document.querySelectorAll("#tabs button").forEach(b => {
     b.setAttribute("aria-pressed", String(b.dataset.sem === (yearView ? YEAR_TAB : activeSem.id)));
   });
@@ -631,20 +716,70 @@ classList.addEventListener("focusout", e => {
 
 function selectTab(id) {
   yearView = id === YEAR_TAB;
-  if (!yearView) activeSem = CONFIG.semestres.find(x => x.id === id);
+  if (!yearView) activeSem = activeFiliere.semestres.find(x => x.id === id);
   try { localStorage.setItem(TAB_KEY, id); } catch (_) {}
   renderClasses();
 }
 
-document.getElementById("tabs").append(...[
-  ...CONFIG.semestres.map(sem => [sem.id, sem.onglet]),
-  [YEAR_TAB, "Année"]
-].map(([id, label]) => {
-  const button = createElement("button", { type: "button", textContent: label });
-  button.dataset.sem = id;
-  button.addEventListener("click", () => selectTab(id));
-  return button;
-}));
+function renderTabs() {
+  document.getElementById("tabs").replaceChildren(...[
+    ...activeFiliere.semestres.map(sem => [sem.id, sem.onglet]),
+    [YEAR_TAB, "Année"]
+  ].map(([id, label]) => {
+    const button = createElement("button", { type: "button", textContent: label });
+    button.dataset.sem = id;
+    button.addEventListener("click", () => selectTab(id));
+    return button;
+  }));
+}
+
+/* ---------- Accueil et choix de la filière ---------- */
+function renderHome() {
+  document.getElementById("filiereList").replaceChildren(...CONFIG.filieres.map(f => {
+    const count = f.semestres.reduce((n, sem) => n + sem.matieres.length, 0);
+    const button = createElement("button", { type: "button", className: "filiere-btn" }, [
+      f.nom,
+      createElement("small", { textContent: `${f.semestres.length} semestres · ${count} matières` })
+    ]);
+    button.dataset.filiere = f.id;
+    button.addEventListener("click", () => selectFiliere(f.id));
+    return button;
+  }));
+}
+
+function render() {
+  const home = activeFiliere === null;
+  document.getElementById("homeView").hidden = !home;
+  document.getElementById("majorView").hidden = home;
+  document.getElementById("homeBtn").hidden = home;
+  if (home) {
+    document.getElementById("subtitle").textContent = "Choisissez votre filière";
+    renderHome();
+  } else {
+    renderTabs();
+    renderClasses();
+  }
+}
+
+function selectFiliere(id) {
+  activeFiliere = CONFIG.filieres.find(f => f.id === id);
+  state.filiere = id;
+  shown.clear();
+  loadTab();
+  saveState();
+  render();
+}
+
+function goHome() {
+  activeFiliere = null;
+  state.filiere = null;
+  shown.clear();
+  saveState();
+  render();
+}
+
+document.getElementById("homeBtn").addEventListener("click", goHome);
+document.getElementById("homeImportBtn").addEventListener("click", () => document.getElementById("importFile").click());
 
 document.getElementById("calcBtn").addEventListener("click", () => updateResults(true));
 
@@ -659,7 +794,7 @@ document.getElementById("importFile").addEventListener("change", e => {
 document.getElementById("resetBtn").addEventListener("click", async () => {
   const sem = activeSem;
   if (!await askConfirm(`Effacer les notes et les choix TD/TP du ${sem.onglet.toLowerCase()} ? Les coefficients sont conservés.`)) return;
-  for (const entry of Object.values(state.semestres[sem.id]?.matieres ?? {})) {
+  for (const entry of Object.values(state.filieres[activeFiliere.id]?.semestres[sem.id]?.matieres ?? {})) {
     entry.notes = {};
     entry.options = {};
   }
@@ -669,7 +804,9 @@ document.getElementById("resetBtn").addEventListener("click", async () => {
 });
 
 /* ---------- Démarrage ---------- */
-renderClasses();
+activeFiliere = CONFIG.filieres.find(f => f.id === state.filiere) ?? null;
+if (activeFiliere) loadTab();
+render();
 if (loadWarning) showStatus(loadWarning, true);
 else showStatus("Vos notes sont enregistrées automatiquement sur cet appareil.");
 </script>
